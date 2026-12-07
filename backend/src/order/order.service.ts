@@ -4,12 +4,12 @@ import {
   Injectable,
 } from '@nestjs/common';
 
-import { MongoFilmsRepository } from '../repository/mongo-films.repository';
+import { AppRepository } from '../repository/app.repository';
 import { CreateOrderDto, OrderResponseDto } from './dto/order.dto';
 
 @Injectable()
 export class OrderService {
-  constructor(private readonly filmsRepository: MongoFilmsRepository) {}
+  constructor(private readonly filmsRepository: AppRepository) {}
 
   async create(order: CreateOrderDto): Promise<OrderResponseDto> {
     if (!Array.isArray(order.tickets) || order.tickets.length === 0) {
@@ -76,7 +76,7 @@ export class OrderService {
     }
 
     // Передаём проверенный заказ репозиторию.
-    // Репозиторий атомарно сохраняет места в MongoDB.
+    // Репозиторий атомарно сохраняет места в PostgreSQL.
     return this.filmsRepository.createOrder(order);
   }
 }
