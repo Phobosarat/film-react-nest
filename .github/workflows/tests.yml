@@ -50,7 +50,7 @@ jobs:
 
     env:
       DATABASE_DRIVER: postgres
-      DATABASE_URL: postgresql://localhost:5432/film_test_db
+      DATABASE_URL: postgresql://film_user:film_password@localhost:5432/film_test_db
       DATABASE_USERNAME: film_user
       DATABASE_PASSWORD: film_password
       PGPASSWORD: film_password
