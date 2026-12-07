@@ -1,4 +1,4 @@
-name: Tests 14 sprint
+name: Tests PostgreSQL
 
 on:
   push:
@@ -6,35 +6,101 @@ on:
       - '**'
     tags:
       - '**'
+
 env:
   DIR_TESTS: /tmp/tests-back-to-the-film
-  REP_TESTS: https://github.com/Yandex-Practicum/tests-back-to-the-film.git
+  REP_TESTS: https://git.sourcecraft.dev/practicum/tests-back-to-the-film.git
+
 jobs:
   test_backend:
     runs-on: ubuntu-latest
+
     steps:
-    - name: Set up GitHub Actions
-      uses: actions/checkout@v4
-    - name: Use Node.js 18.x
-      uses: actions/setup-node@v4
-      with:
-        node-version: 18.x
-    - name: Get testing lib
-      run: set -eu && git clone --depth 1 $REP_TESTS $DIR_TESTS
-    - name: Run tests
-      run: bash $DIR_TESTS/bin/backend.sh
+      - name: Set up GitHub Actions
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.x
+
+      - name: Get testing lib
+        run: git clone --depth 1 "$REP_TESTS" "$DIR_TESTS"
+
+      - name: Run tests
+        run: bash "$DIR_TESTS/bin/backend.sh"
+
   test_endpoints:
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: film_user
+          POSTGRES_PASSWORD: film_password
+          POSTGRES_DB: film_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U film_user -d film_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_DRIVER: postgres
+      DATABASE_URL: postgresql://localhost:5432/film_test_db
+      DATABASE_USERNAME: film_user
+      DATABASE_PASSWORD: film_password
+      PGPASSWORD: film_password
+      BASE_URL: http://localhost:3000/api/afisha/
+
     steps:
-    - name: Set up GitHub Actions
-      uses: actions/checkout@v4
-    - name: Use Node.js 18.x
-      uses: actions/setup-node@v4
-      with:
-        node-version: 18.x
-    - name: Get testing lib
-      run: set -eu && git clone --depth 1 $REP_TESTS $DIR_TESTS
-    - name: Start project
-      run: bash $DIR_TESTS/bin/start_project.sh
-    - name: Run tests
-      run: bash $DIR_TESTS/bin/endpoints.sh
+      - name: Set up GitHub Actions
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.x
+
+      - name: Get testing lib
+        run: git clone --depth 1 "$REP_TESTS" "$DIR_TESTS"
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Initialize PostgreSQL database
+        working-directory: backend
+        run: |
+          psql -h localhost -U film_user -d film_test_db \
+            -v ON_ERROR_STOP=1 --single-transaction \
+            -f test/prac.init.sql \
+            -f test/prac.films.sql \
+            -f test/prac.shedules.sql
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Build backend
+        working-directory: backend
+        run: npm run build
+
+      - name: Start backend
+        working-directory: backend
+        run: |
+          npm run start:prod > /tmp/backend.log 2>&1 &
+
+      - name: Run tests
+        run: bash "$DIR_TESTS/bin/endpoints.sh"
+
+      - name: Show backend logs
+        if: always()
+        run: |
+          if [ -f /tmp/backend.log ]; then
+            cat /tmp/backend.log
+          fi
