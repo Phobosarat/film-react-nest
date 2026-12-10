@@ -1,6 +1,7 @@
 name: Tests PostgreSQL
 
 on:
+  workflow_call:
   push:
     branches:
       - '**'

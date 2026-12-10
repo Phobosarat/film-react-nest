@@ -15,6 +15,9 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
+  integration-tests:
+    uses: ./.github/workflows/tests.yml
+
   unit-tests:
     runs-on: ubuntu-latest
 
@@ -40,7 +43,7 @@ jobs:
         run: npm test -- --runInBand
 
   build-and-push:
-    needs: unit-tests
+    needs: [unit-tests, integration-tests]
     runs-on: ubuntu-latest
 
     strategy:
@@ -85,3 +88,117 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+
+  deploy:
+    name: Deploy to Yandex Cloud
+    needs: build-and-push
+    if: github.ref == 'refs/heads/review-2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+
+    concurrency:
+      group: film-production
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Configure SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/film_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+          chmod 600 ~/.ssh/film_deploy
+          chmod 600 ~/.ssh/known_hosts
+
+          cat > ~/.ssh/config <<CONFIG
+          Host film-production
+            HostName $SSH_HOST
+            User $SSH_USER
+            IdentityFile ~/.ssh/film_deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            BatchMode yes
+            ConnectTimeout 15
+          CONFIG
+
+          chmod 600 ~/.ssh/config
+
+      - name: Check SSH connection
+        run: ssh film-production 'hostname && docker compose version'
+
+      - name: Upload deployment configuration
+        run: |
+          ssh film-production 'mkdir -p ~/film-production/nginx'
+          scp docker-compose.yml docker-compose.prod.yml \
+            film-production:~/film-production/
+          scp nginx/production.conf \
+            film-production:~/film-production/nginx/
+
+      - name: Deploy Docker images
+        run: |
+          ssh film-production bash -s -- "$GITHUB_SHA" <<'REMOTE'
+          set -euo pipefail
+
+          cd ~/film-production
+
+          export BACKEND_IMAGE="ghcr.io/phobosarat/film-backend:sha-$1"
+          export FRONTEND_IMAGE="ghcr.io/phobosarat/film-frontend:sha-$1"
+          export NGINX_IMAGE="ghcr.io/phobosarat/film-nginx:sha-$1"
+
+          compose() {
+            docker compose \
+              -f docker-compose.yml \
+              -f docker-compose.prod.yml "$@"
+          }
+
+          compose config --quiet
+          compose pull backend frontend nginx
+
+          compose run --rm --no-deps nginx nginx -t
+
+          compose up -d --no-build --no-deps --force-recreate backend
+
+          compose up --no-build --no-deps --force-recreate \
+            --exit-code-from frontend frontend
+
+          compose up -d --no-build --no-deps --force-recreate nginx
+
+          compose ps -a
+
+          curl --fail --silent --show-error \
+            --retry 10 --retry-delay 3 --retry-all-errors \
+            https://film-arat.nomorepartiessite.ru/api/afisha/films \
+            > /dev/null
+
+          sed -i \
+            -e "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=$BACKEND_IMAGE|" \
+            -e "s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=$FRONTEND_IMAGE|" \
+            -e "s|^NGINX_IMAGE=.*|NGINX_IMAGE=$NGINX_IMAGE|" \
+            .env
+
+          echo "Deployment completed successfully"
+          REMOTE
+
+      - name: Verify public HTTPS endpoints
+        run: |
+          curl --fail --silent --show-error \
+            https://film-arat.nomorepartiessite.ru/ > /dev/null
+
+          curl --fail --silent --show-error \
+            https://api.film-arat.nomorepartiessite.ru/api/afisha/films \
+            > /dev/null
