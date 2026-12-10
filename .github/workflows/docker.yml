@@ -169,7 +169,7 @@ jobs:
           compose config --quiet
           compose pull backend frontend nginx
 
-          compose run --rm --no-deps nginx nginx -t
+          compose run --rm --no-deps -T nginx nginx -t < /dev/null
 
           compose up -d --no-build --no-deps --force-recreate backend
 
