@@ -9,6 +9,7 @@ import { FilmsService } from './films/films.service';
 import { OrderController } from './order/order.controller';
 import { OrderService } from './order/order.service';
 import { RepositoryModule } from './repository/repository.module';
+import { LoggerModule } from './logger/logger.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { RepositoryModule } from './repository/repository.module';
       cache: true,
     }),
     RepositoryModule,
+    LoggerModule,
     ServeStaticModule.forRoot({
       rootPath: path.join(process.cwd(), 'public', 'content', 'afisha'),
       serveRoot: '/content/afisha',
